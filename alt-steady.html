@@ -125,9 +125,12 @@
       Tap the screen (or the headset touch button) to switch between
       alternating strobe and steady, non-flickering red light of the same
       average brightness.<br>
-      Strobe frequency sweeps 12 Hz → 6 Hz → 12 Hz, one minute per cycle.<br>
+      Strobe frequency sweeps 12 Hz → 6 Hz → 12 Hz in whole-frame steps, one minute per cycle.<br>
       Press and hold for 2 seconds to end the session.
     </div>
+
+    <div class="spec" id="refresh">Measuring screen refresh…</div>
+    <div class="spec" id="report"></div>
 
     <label class="check">
       <input type="checkbox" id="ack">
@@ -188,6 +191,26 @@ let labelTimer = null;
 let pressed    = false;
 const labels = document.querySelectorAll('.modeLabel');
 
+// ---- Screen refresh measurement ----
+// Measured on page load from the browser's own frame timing. The strobe is
+// scheduled in whole frames of this length.
+let frameMs = 1000 / 60;
+let dropped = 0;
+let sessionStart = 0;
+const refreshEl = document.getElementById('refresh');
+(function measureRefresh() {
+  const d = []; let last = null;
+  function f(t) {
+    if (last !== null) d.push(t - last);
+    last = t;
+    if (d.length < 120) { requestAnimationFrame(f); return; }
+    d.sort((a, b) => a - b);
+    frameMs = d[Math.floor(d.length / 2)];
+    refreshEl.textContent = 'Screen refresh measured: ' + Math.round(1000 / frameMs) + ' Hz';
+  }
+  requestAnimationFrame(f);
+})();
+
 ack.addEventListener('change', () => { startBtn.disabled = !ack.checked; });
 
 // ---- Triangular sweep: 12 -> 6 -> 12 over SWEEP_S seconds ----
@@ -224,16 +247,32 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---- Flicker engine ----
-// Phase accumulation: the on/off state toggles every half-cycle.
-// Alternating: left red while right black, then the reverse.
-// Synchronous: both red, then both black.
-// Steady: both fields held at the STEADY colour. The sweep clock keeps
-// running underneath, so returning to strobe resumes the sweep in step.
+// Frame-locked: every cycle is a whole number of screen frames, so the
+// strobe within each cycle is exactly periodic. One cycle = one "on" and
+// one "off" period (alternating: left red then right red; synchronous:
+// both red then both black). Odd-length cycles give the "on" period the
+// extra frame. In steady versions the schedule keeps running underneath.
 function startFlicker() {
-  const t0 = performance.now();
-  let lastT  = t0;
-  let phase  = 0;
-  let leftOn = true;
+  const fps = 1000 / frameMs;
+  let frameNo    = 0;      // frames since start, counting any dropped ones
+  let lastT      = null;
+  let cycleStart = 0;      // frame on which the current cycle began
+  let cycleLen   = 0;      // whole frames in the current cycle
+  let onLen      = 0;      // frames of the cycle spent in the "on" state
+  let leftOn     = true;
+  dropped = 0;
+  sessionStart = performance.now();
+
+  // Each cycle is a whole number of screen frames, fixed for that cycle,
+  // so every flash within it is exactly the same length. The sweep moves
+  // by changing the cycle length one frame at a time.
+  function newCycle(atFrame) {
+    const hz = frequencyAt(atFrame / fps);
+    cycleLen   = Math.max(2, Math.round(fps / hz));
+    onLen      = Math.ceil(cycleLen / 2);
+    cycleStart = atFrame;
+  }
+  newCycle(0);
 
   function paint() {
     if (mode === 'steady') {
@@ -250,14 +289,17 @@ function startFlicker() {
 
   function frame(now) {
     if (!running) return;
-    const dt = (now - lastT) / 1000;
-    lastT = now;
-    phase += frequencyAt((now - t0) / 1000) * dt;
-    if (phase >= 0.5) {
-      phase -= 0.5;
-      leftOn = !leftOn;
-      paint();
+    if (lastT !== null) {
+      // Normally one frame per call. If the phone skipped frames, count
+      // them, so the schedule stays on time rather than drifting.
+      const steps = Math.max(1, Math.round((now - lastT) / frameMs));
+      dropped += steps - 1;
+      frameNo += steps;
     }
+    lastT = now;
+    while (frameNo - cycleStart >= cycleLen) newCycle(cycleStart + cycleLen);
+    const on = (frameNo - cycleStart) < onLen;
+    if (on !== leftOn) { leftOn = on; paint(); }
     rafId = requestAnimationFrame(frame);
   }
   rafId = requestAnimationFrame(frame);
@@ -289,6 +331,9 @@ function stopFlicker() {
   flicker.style.display = 'none';
   exitHint.style.display = 'none';
   setup.style.display = 'flex';
+  const mins = ((performance.now() - sessionStart) / 60000).toFixed(1);
+  document.getElementById('report').textContent =
+    'Last session: ' + mins + ' min, ' + dropped + ' dropped frame' + (dropped === 1 ? '' : 's') + '.';
 }
 
 startBtn.addEventListener('click', async () => {
