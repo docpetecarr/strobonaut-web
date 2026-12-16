@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Strobonaut Research — luminance vs S-cone flicker</title>
+<meta name="description" content="Research version of Strobonaut web: switch between luminance flicker, S-cone isolating flicker and steady light of the same average colour.">
+<style>
+  html, body {
+    margin: 0; padding: 0; min-height: 100%; width: 100%;
+    background: #0a0a0a; color: #eee;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  body { overflow-x: hidden; }
+
+  #setup {
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; padding: 28px 20px 40px; box-sizing: border-box; text-align: center;
+  }
+  h1 { font-size: 1.15em; margin: 0 0 22px; letter-spacing: 0.06em; }
+  .panel { max-width: 420px; width: 100%; }
+
+  .warning {
+    background: #2a1414; border: 1px solid #7a2c2c; border-radius: 8px;
+    padding: 14px 16px; margin-bottom: 22px; font-size: 0.85em; line-height: 1.5; text-align: left;
+  }
+  .warning strong { color: #ff8a8a; }
+
+  .box {
+    background: #14181c; border: 1px solid #2b3339; border-radius: 8px;
+    padding: 16px 18px; margin-bottom: 22px; text-align: left;
+  }
+  .box h2 {
+    font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.12em;
+    color: #7fb0c4; margin: 0 0 12px; font-weight: 600;
+  }
+  .box ul { margin: 0; padding: 0; list-style: none; }
+  .box li { position: relative; padding-left: 22px; margin-bottom: 11px; font-size: 0.85em; line-height: 1.45; }
+  .box li:last-child { margin-bottom: 0; }
+  .box li::before { content: "○"; position: absolute; left: 0; top: 0; color: #7fb0c4; }
+  .box li b { color: #fff; font-weight: 600; }
+  .box li span, .box p { color: #8d979d; }
+  .box p { font-size: 0.82em; line-height: 1.5; margin: 0 0 12px; }
+
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 0.85em; }
+  .row label { width: 92px; color: #bbb; flex-shrink: 0; }
+  .row select { flex: 1; padding: 8px; font-size: 1em; background: #222; color: #eee; border: 1px solid #444; border-radius: 6px; }
+  .tick { display: flex; align-items: flex-start; gap: 10px; font-size: 0.82em; color: #bbb; margin-top: 6px; }
+  .tick input { margin-top: 2px; }
+
+  .calstatus { font-size: 0.82em; line-height: 1.6; margin-bottom: 12px; }
+  .calstatus .warn { color: #e0a060; }
+
+  .spec { font-size: 0.78em; color: #8d979d; line-height: 1.6; margin-bottom: 18px; }
+  #report { white-space: pre-line; text-align: left; font-family: ui-monospace, Menlo, monospace; font-size: 0.75em; color: #bbb; }
+
+  label.check {
+    display: flex; align-items: flex-start; gap: 10px; margin-bottom: 20px;
+    font-size: 0.85em; text-align: left; cursor: pointer;
+  }
+  label.check input { margin-top: 2px; flex-shrink: 0; }
+
+  button {
+    padding: 14px 30px; font-size: 1em; border-radius: 30px; border: none;
+    background: #444; color: #eee; cursor: pointer; font-family: inherit;
+  }
+  button.primary { background: #7a2c2c; color: #fff; }
+  button.small { padding: 9px 18px; font-size: 0.85em; }
+  button:disabled { opacity: 0.35; cursor: default; }
+
+  .footlink { margin-top: 26px; font-size: 0.78em; color: #6d777d; line-height: 1.6; }
+  .footlink a { color: #7fb0c4; }
+
+  /* Session field */
+  #flicker {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    display: none; z-index: 100;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  #flicker .half { position: absolute; top: 0; height: 100%; width: 50%; background: #000; }
+  #left  { left: 0; }
+  #right { left: 50%; }
+  .modeLabel {
+    position: absolute; top: 50%; left: 0; width: 100%; text-align: center;
+    transform: translateY(-50%); pointer-events: none;
+    color: rgba(255,255,255,0.6); font-size: 0.8em; letter-spacing: 0.15em;
+    opacity: 0; transition: opacity 0.6s;
+  }
+  #exitHint {
+    position: fixed; bottom: 20px; left: 0; width: 100%; text-align: center;
+    color: rgba(255,255,255,0.5); font-size: 0.75em; display: none;
+    pointer-events: none; transition: opacity 2s; z-index: 101;
+  }
+
+  /* Calibration */
+  #cal {
+    position: fixed; inset: 0; display: none; flex-direction: column; z-index: 200; background: #000;
+  }
+  #calField { flex: 1; display: flex; }
+  #calField div { flex: 1; }
+  #calControls {
+    background: #111; padding: 14px 18px 22px; border-top: 1px solid #333;
+    font-size: 0.85em; line-height: 1.5;
+  }
+  #calControls h3 { margin: 0 0 6px; font-size: 0.95em; color: #7fb0c4; letter-spacing: 0.05em; }
+  #calControls p { margin: 0 0 12px; color: #bbb; }
+  .sliderRow { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .sliderRow input[type=range] { flex: 1; }
+  .sliderRow button { padding: 6px 14px; border-radius: 6px; }
+  #calValue { width: 64px; text-align: right; font-family: ui-monospace, Menlo, monospace; }
+  .calButtons { display: flex; gap: 10px; justify-content: flex-end; }
+</style>
+</head>
+<body>
+
+<div id="setup">
+  <div class="panel">
+    <h1>STROBONAUT — RESEARCH<br>LUMINANCE vs S-CONE FLICKER</h1>
+
+    <div class="warning">
+      <strong>Photosensitive epilepsy warning.</strong> This screen flashes rhythmically.
+      Do not proceed if you or anyone in your family has a history of epilepsy or seizures.
+    </div>
+
+    <div class="box">
+      <h2>Prepare your phone</h2>
+      <ul>
+        <li><b>Auto-rotate on.</b> <span>The display must lie in landscape so the two fields fall across your left and right eyes.</span></li>
+        <li><b>Brightness to maximum,</b> <span>and the same setting every session. Calibrate at this brightness.</span></li>
+        <li><b>Turn off colour-shifting features:</b> <span>night light, eye comfort, blue-light filter, adaptive colour, and any "vivid" or "saturated" colour mode (choose "natural" or "standard"). These change the colours the calibration depends on.</span></li>
+        <li><b>Refresh rate to 90 Hz or 120 Hz,</b> <span>if your phone offers it, as a fixed setting rather than adaptive.</span></li>
+        <li><b>Screen timeout extended or off.</b> <span>On iPhone in particular, set it manually.</span></li>
+        <li><b>Silence notifications.</b> <span>Do Not Disturb, or flight mode with Wi-Fi left on.</span></li>
+      </ul>
+    </div>
+
+    <div class="box">
+      <h2>Calibration</h2>
+      <div class="calstatus" id="calStatus"></div>
+      <p>Two steps, done once per phone and repeated if you change its display settings.
+        It is done out of the headset, and takes about two minutes.</p>
+      <button class="small" id="calBtn">Calibrate</button>
+    </div>
+
+    <div class="box">
+      <h2>Session</h2>
+      <div class="row">
+        <label for="condA">Condition A</label>
+        <select id="condA"></select>
+      </div>
+      <div class="row">
+        <label for="condB">Condition B</label>
+        <select id="condB"></select>
+      </div>
+      <div class="row">
+        <label for="bilateral">Hemifields</label>
+        <select id="bilateral">
+          <option value="synchronous">Synchronous</option>
+          <option value="alternating">Alternating</option>
+        </select>
+      </div>
+      <label class="tick">
+        <input type="checkbox" id="showLabel">
+        Show the condition name briefly after each switch (leave off for EEG recording)
+      </label>
+    </div>
+
+    <div class="spec">
+      Starts in condition A. Tap the screen (or the headset touch button) to switch between A and B.<br>
+      Flicker sweeps 12 Hz → 6 Hz → 12 Hz in whole-frame steps, one minute per cycle.<br>
+      Press and hold for 2 seconds to end the session.
+    </div>
+
+    <div class="spec" id="refresh">Measuring screen refresh…</div>
+    <div class="spec" id="report"></div>
+
+    <label class="check">
+      <input type="checkbox" id="ack">
+      I have read the safety warning and wish to proceed
+    </label>
+
+    <button id="startBtn" class="primary" disabled>Start Session</button>
+
+    <div class="footlink">
+      Conditions: <b>Luminance</b> = black and white. <b>Luminance (matched)</b> = faint grey flicker,
+      set in calibration step 2 to look as strong as the S-cone flicker. <b>S-cone</b> = lavender and
+      yellow-green of equal brightness, differing only for the short-wavelength cones.
+      <b>Steady</b> = constant mid grey. All four share the same average colour.
+    </div>
+  </div>
+</div>
+
+<div id="flicker">
+  <div class="half" id="left"><div class="modeLabel"></div></div>
+  <div class="half" id="right"><div class="modeLabel"></div></div>
+</div>
+<div id="exitHint">Tap to switch condition · hold 2 seconds to end</div>
+
+<div id="cal">
+  <div id="calField"><div id="calL"></div><div id="calR"></div></div>
+  <div id="calControls">
+    <h3 id="calTitle"></h3>
+    <p id="calText"></p>
+    <div class="sliderRow">
+      <button id="calMinus">−</button>
+      <input type="range" id="calSlider">
+      <button id="calPlus">+</button>
+      <span id="calValue"></span>
+    </div>
+    <div class="calButtons">
+      <button class="small" id="calCancel">Cancel</button>
+      <button class="small primary" id="calNext">Next</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// =====================================================================
+// Colour model
+// ---------------------------------------------------------------------
+// All colours are worked out in linear light (0..1 per channel) and
+// converted to standard sRGB for the screen.
+//
+// The S-cone direction was calculated from the standard sRGB primaries
+// and the Stockman-Sharpe (CIE 2006) cone sensitivities. Moving along it
+// changes S-cone excitation while leaving L- and M-cone excitation, and
+// so luminance, unchanged. A real phone screen differs from the standard,
+// so calibration step 1 adds a small brightness correction (CAL_K) chosen
+// by eye at the point of minimum flicker.
+// =====================================================================
+const MEAN   = [0.5, 0.5, 0.5];          // mid grey, sRGB 188,188,188
+const S_DIR  = [0.1052, -0.1322, 1.0];   // S-cone-only direction, linear RGB
+const S_AMP  = 0.42;                     // nominal S-cone contrast about 72%
+const F_MAX  = 12, F_MIN = 6, SWEEP_S = 60;
+const HOLD_MS = 2000, LABEL_MS = 1500;
+
+function toByte(v) {
+  v = Math.min(1, Math.max(0, v));
+  const s = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  return Math.round(s * 255);
+}
+function css(c) { return 'rgb(' + toByte(c[0]) + ',' + toByte(c[1]) + ',' + toByte(c[2]) + ')'; }
+
+function sConePair(k) {        // k = brightness correction from calibration
+  const A = MEAN.map((m, i) => m + S_AMP * S_DIR[i] + k);
+  const B = MEAN.map((m, i) => m - S_AMP * S_DIR[i] - k);
+  return [css(A), css(B)];
+}
+function lumPair(c) {          // c = luminance contrast, 0..1
+  return [css(MEAN.map(m => m * (1 + c))), css(MEAN.map(m => m * (1 - c)))];
+}
+const STEADY = css(MEAN);
+
+// ---- Stored calibration ----
+function load(key, dflt) {
+  try { const v = localStorage.getItem(key); return v === null ? dflt : parseFloat(v); }
+  catch (e) { return dflt; }
+}
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) {} }
+let calK    = load('sbn_cal_k', 0);
+let calC    = load('sbn_cal_c', 0.10);
+let calDone = load('sbn_cal_done', 0) === 1;
+
+const CONDITIONS = {
+  scone:  { name: 'S-CONE',               pair: () => sConePair(calK) },
+  lum:    { name: 'LUMINANCE',            pair: () => lumPair(1) },
+  lumlow: { name: 'LUMINANCE (MATCHED)',  pair: () => lumPair(calC) },
+  steady: { name: 'STEADY',               pair: null },
+};
+
+// ---- Elements ----
+const $ = id => document.getElementById(id);
+const ack = $('ack'), startBtn = $('startBtn'), setup = $('setup');
+const flicker = $('flicker'), left = $('left'), right = $('right'), exitHint = $('exitHint');
+const labels = document.querySelectorAll('.modeLabel');
+const condA = $('condA'), condB = $('condB'), bilateralSel = $('bilateral');
+
+for (const [key, c] of Object.entries(CONDITIONS)) {
+  condA.add(new Option(c.name.charAt(0) + c.name.slice(1).toLowerCase(), key));
+  condB.add(new Option(c.name.charAt(0) + c.name.slice(1).toLowerCase(), key));
+}
+condA.value = Object.keys(CONDITIONS)[load('sbn_condA_idx', 0)] || 'scone';
+condB.value = Object.keys(CONDITIONS)[load('sbn_condB_idx', 3)] || 'steady';
+condA.addEventListener('change', () => save('sbn_condA_idx', condA.selectedIndex));
+condB.addEventListener('change', () => save('sbn_condB_idx', condB.selectedIndex));
+
+function showCalStatus() {
+  const k = (calK >= 0 ? '+' : '') + calK.toFixed(3);
+  $('calStatus').innerHTML = calDone
+    ? 'S-cone brightness correction: <b>' + k + '</b><br>Matched luminance contrast: <b>' +
+      Math.round(calC * 100) + '%</b>'
+    : '<span class="warn">Not yet calibrated. The S-cone colours are using standard screen values, ' +
+      'which will not be exactly equal in brightness on your phone.</span>';
+}
+showCalStatus();
+
+ack.addEventListener('change', () => { startBtn.disabled = !ack.checked; });
+
+// ---- Screen refresh measurement ----
+let frameMs = 1000 / 60;
+(function measureRefresh() {
+  const d = []; let last = null;
+  function f(t) {
+    if (last !== null) d.push(t - last);
+    last = t;
+    if (d.length < 120) { requestAnimationFrame(f); return; }
+    d.sort((a, b) => a - b);
+    frameMs = d[Math.floor(d.length / 2)];
+    $('refresh').textContent = 'Screen refresh measured: ' + Math.round(1000 / frameMs) + ' Hz';
+  }
+  requestAnimationFrame(f);
+})();
+
+// ---- Sweep ----
+function frequencyAt(t) {
+  const p = (t % SWEEP_S) / SWEEP_S;
+  const tri = p < 0.5 ? 1 - p * 2 : (p - 0.5) * 2;
+  return F_MIN + (F_MAX - F_MIN) * tri;
+}
+
+// ---- Frame-locked scheduler ----
+// cycleFrames(frameNo) returns the whole number of frames for a cycle
+// starting at that frame. Within a cycle the first ceil(n/2) frames are
+// "on" and the rest "off". Dropped frames are counted so timing holds.
+function makeScheduler(cycleFrames, onChange) {
+  let frameNo = 0, lastT = null, cycleStart = 0, cycleLen = cycleFrames(0), onLen = Math.ceil(cycleLen / 2);
+  let state = true, dropped = 0;
+  return {
+    get dropped() { return dropped; },
+    tick(now) {
+      if (lastT !== null) {
+        const steps = Math.max(1, Math.round((now - lastT) / frameMs));
+        dropped += steps - 1; frameNo += steps;
+      }
+      lastT = now;
+      while (frameNo - cycleStart >= cycleLen) {
+        cycleStart += cycleLen;
+        cycleLen = Math.max(2, cycleFrames(cycleStart));
+        onLen = Math.ceil(cycleLen / 2);
+      }
+      const on = (frameNo - cycleStart) < onLen;
+      if (on !== state) { state = on; onChange(on); }
+    },
+    get on() { return state; },
+  };
+}
+
+// ---- Wake lock / fullscreen ----
+let wakeLock = null;
+async function requestWakeLock() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
+async function enterFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (el.requestFullscreen) await el.requestFullscreen();
+    else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
+  } catch (e) {}
+}
+function exitFullscreen() {
+  if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+}
+document.addEventListener('visibilitychange', () => {
+  if (running && document.visibilityState === 'visible') requestWakeLock();
+});
+
+// =====================================================================
+// Session
+// =====================================================================
+let running = false, rafId = null, sched = null;
+let current = 'A', pairs = {}, bilateral = 'synchronous', showLabelOn = false;
+let holdTimer = null, labelTimer = null, pressed = false;
+let sessionStart = 0, log = [];
+
+function condKey() { return current === 'A' ? condA.value : condB.value; }
+
+function paint(on) {
+  const pair = pairs[condKey()];
+  if (!pair) { left.style.background = right.style.background = STEADY; return; }
+  const [A, B] = pair;
+  left.style.background  = on ? A : B;
+  right.style.background = (bilateral === 'synchronous') === on ? A : B;
+}
+
+function showLabel() {
+  if (!showLabelOn) return;
+  const name = CONDITIONS[condKey()].name;
+  labels.forEach(l => { l.textContent = name; l.style.opacity = '1'; });
+  clearTimeout(labelTimer);
+  labelTimer = setTimeout(() => labels.forEach(l => { l.style.opacity = '0'; }), LABEL_MS);
+}
+
+function logEvent() {
+  log.push([performance.now() - sessionStart, CONDITIONS[condKey()].name]);
+}
+
+function fmt(ms) {
+  const s = Math.floor(ms / 1000);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+function toggle() {
+  current = current === 'A' ? 'B' : 'A';
+  logEvent();
+  paint(sched.on);
+  showLabel();
+}
+
+function stopSession() {
+  if (!running) return;
+  running = false; pressed = false;
+  clearTimeout(holdTimer); clearTimeout(labelTimer);
+  labels.forEach(l => { l.style.opacity = '0'; });
+  if (rafId) cancelAnimationFrame(rafId);
+  releaseWakeLock(); exitFullscreen();
+  flicker.style.display = 'none'; exitHint.style.display = 'none'; setup.style.display = 'flex';
+  const total = performance.now() - sessionStart;
+  const d = sched.dropped;
+  let text = 'Last session: ' + (total / 60000).toFixed(1) + ' min, ' + Math.round(1000 / frameMs) +
+             ' Hz screen, ' + d + ' dropped frame' + (d === 1 ? '' : 's') + '.\n' +
+             'Hemifields: ' + bilateral + '. S-cone correction ' + (calK >= 0 ? '+' : '') + calK.toFixed(3) +
+             ', matched contrast ' + Math.round(calC * 100) + '%.\nSwitches:\n';
+  text += log.map(([t, n]) => '  ' + fmt(t) + '  ' + n).join('\n');
+  $('report').textContent = text;
+}
+
+startBtn.addEventListener('click', async () => {
+  await enterFullscreen();
+  await requestWakeLock();
+  for (const [key, c] of Object.entries(CONDITIONS)) pairs[key] = c.pair ? c.pair() : null;
+  bilateral = bilateralSel.value;
+  showLabelOn = $('showLabel').checked;
+  setup.style.display = 'none'; flicker.style.display = 'block';
+  exitHint.style.display = 'block'; exitHint.style.opacity = '1';
+  setTimeout(() => { exitHint.style.opacity = '0'; }, 4000);
+  current = 'A'; running = true;
+  sessionStart = performance.now(); log = []; logEvent();
+  const fps = 1000 / frameMs;
+  sched = makeScheduler(f => Math.round(fps / frequencyAt(f / fps)), paint);
+  paint(true);
+  showLabel();
+  (function loop(now) {
+    if (!running) return;
+    sched.tick(now);
+    rafId = requestAnimationFrame(loop);
+  })(performance.now());
+});
+
+flicker.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); pressed = true;
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => { if (pressed && running) stopSession(); }, HOLD_MS);
+});
+flicker.addEventListener('pointerup', () => {
+  if (!pressed) return;
+  pressed = false; clearTimeout(holdTimer);
+  if (running) toggle();
+});
+flicker.addEventListener('pointercancel', () => { pressed = false; clearTimeout(holdTimer); });
+flicker.addEventListener('contextmenu', (e) => e.preventDefault());
+function onFsChange() {
+  if (running && !document.fullscreenElement && !document.webkitFullscreenElement) stopSession();
+}
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && running) stopSession(); });
+
+// =====================================================================
+// Calibration
+// ---------------------------------------------------------------------
+// Step 1: the two S-cone colours flicker at about 15 Hz over the whole
+//   field. At this rate colour differences blend but brightness
+//   differences still flicker, so the point of least flicker is the point
+//   of equal brightness (heterochromatic flicker photometry).
+// Step 2: left, S-cone flicker; right, faint grey flicker, both at about
+//   9 Hz. Adjust the grey contrast until both look equally strong.
+// =====================================================================
+const cal = $('cal'), calL = $('calL'), calR = $('calR');
+const slider = $('calSlider'), calValue = $('calValue');
+let calStep = 0, calRunning = false, calRaf = null, tmpK = calK, tmpC = calC;
+
+const STEPS = [
+  {
+    title: 'Step 1 of 2: equal brightness',
+    text: 'Out of the headset, in a dim room, hold the phone about 25 cm away and look at the centre ' +
+          'of the flickering field. Move the slider until the flicker is at its weakest. The colours may ' +
+          'still shimmer a little; you are looking for the point where the flashing in brightness is least. ' +
+          'Go past it both ways to be sure, then settle in the middle.',
+    min: -0.08, max: 0.08, step: 0.001,
+    get: () => tmpK, set: v => { tmpK = v; },
+    show: v => (v >= 0 ? '+' : '') + v.toFixed(3),
+    hz: 15,
+    paint: on => { const [A, B] = sConePair(tmpK); calL.style.background = calR.style.background = on ? A : B; },
+  },
+  {
+    title: 'Step 2 of 2: matched strength',
+    text: 'Left: S-cone flicker. Right: faint grey flicker. Look at the boundary between them. ' +
+          'Move the slider until the right side flickers about as strongly as the left.',
+    min: 0.01, max: 0.5, step: 0.005,
+    get: () => tmpC, set: v => { tmpC = v; },
+    show: v => Math.round(v * 100) + '%',
+    hz: 9,
+    paint: on => {
+      const [A, B] = sConePair(tmpK), [C, D] = lumPair(tmpC);
+      calL.style.background = on ? A : B; calR.style.background = on ? C : D;
+    },
+  },
+];
+
+function setStep(i) {
+  calStep = i;
+  const s = STEPS[i];
+  $('calTitle').textContent = s.title;
+  $('calText').textContent = s.text;
+  slider.min = s.min; slider.max = s.max; slider.step = s.step; slider.value = s.get();
+  calValue.textContent = s.show(s.get());
+  $('calNext').textContent = i === STEPS.length - 1 ? 'Save' : 'Next';
+  const fps = 1000 / frameMs;
+  const n = 2 * Math.max(1, Math.round(fps / (2 * s.hz)));   // even number of frames
+  calSched = makeScheduler(() => n, on => s.paint(on));
+  s.paint(true);
+}
+let calSched = null;
+
+function nudge(dir) {
+  const s = STEPS[calStep];
+  const v = Math.min(s.max, Math.max(s.min, +(s.get() + dir * s.step).toFixed(4)));
+  s.set(v); slider.value = v; calValue.textContent = s.show(v);
+  s.paint(calSched.on);
+}
+slider.addEventListener('input', () => {
+  const s = STEPS[calStep]; s.set(parseFloat(slider.value));
+  calValue.textContent = s.show(s.get()); s.paint(calSched.on);
+});
+$('calMinus').addEventListener('click', () => nudge(-1));
+$('calPlus').addEventListener('click', () => nudge(1));
+
+function closeCal() {
+  calRunning = false;
+  if (calRaf) cancelAnimationFrame(calRaf);
+  cal.style.display = 'none'; setup.style.display = 'flex';
+}
+$('calBtn').addEventListener('click', () => {
+  tmpK = calK; tmpC = calC;
+  setup.style.display = 'none'; cal.style.display = 'flex';
+  calRunning = true; setStep(0);
+  (function loop(now) {
+    if (!calRunning) return;
+    calSched.tick(now);
+    calRaf = requestAnimationFrame(loop);
+  })(performance.now());
+});
+$('calCancel').addEventListener('click', closeCal);
+$('calNext').addEventListener('click', () => {
+  if (calStep < STEPS.length - 1) { setStep(calStep + 1); return; }
+  calK = tmpK; calC = tmpC; calDone = true;
+  save('sbn_cal_k', calK); save('sbn_cal_c', calC); save('sbn_cal_done', 1);
+  showCalStatus(); closeCal();
+});
+</script>
+
+</body>
+</html>
